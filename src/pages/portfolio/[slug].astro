@@ -1,0 +1,62 @@
+---
+import { getCollection, render } from "astro:content";
+import { Image, getImage } from "astro:assets";
+import Base from "../../layouts/Base.astro";
+import Lightbox from "../../components/Lightbox.astro";
+import { categories } from "../../data/site";
+
+export async function getStaticPaths() {
+  const items = (await getCollection("portfolio", (p) => !p.data.draft)).sort(
+    (a, b) => b.data.date.getTime() - a.data.date.getTime(),
+  );
+  return items.map((item, i) => ({
+    params: { slug: item.id },
+    props: { item, newer: items[i - 1], older: items[i + 1] },
+  }));
+}
+
+const { item, newer, older } = Astro.props;
+const { Content } = await render(item);
+const { title } = item.data;
+const labels = item.data.categories.map((s) => categories.find((c) => c.slug === s)?.label).filter(Boolean);
+// 갤러리 사진이 있으면 갤러리만, 없으면 대표 사진을 보여줍니다. (대표 사진이 갤러리와 중복되지 않도록)
+const photos = item.data.gallery.length > 0 ? item.data.gallery : [item.data.cover].filter((p) => p !== undefined);
+// 크게 보기용 큰 사진 주소
+const full = await Promise.all(photos.map((p) => getImage({ src: p, width: 1600 })));
+const [hero, ...rest] = photos;
+const og = item.data.cover ? (await getImage({ src: item.data.cover, width: 1200 })).src : undefined;
+---
+<Base title={title} image={og}>
+  <article class="project">
+    <header class="project-head">
+      <h1>{title}</h1>
+      <p class="meta">{item.data.date.getFullYear()}{labels.length > 0 && ` · ${labels.join(", ")}`}</p>
+    </header>
+
+    {hero && (
+      <a class="project-hero photo-link" href={full[0].src} data-index="0">
+        <Image src={hero} alt={`${title} 사진 1`} width={1600} loading="eager" fetchpriority="high" />
+      </a>
+    )}
+
+    <div class="project-body"><Content /></div>
+
+    {rest.length > 0 && (
+      <div class="project-grid">
+        {rest.map((p, i) => (
+          <a class="photo-link" href={full[i + 1].src} data-index={i + 1}>
+            <Image src={p} alt={`${title} 사진 ${i + 2}`} width={640} loading="lazy" />
+          </a>
+        ))}
+      </div>
+    )}
+  </article>
+
+  <nav class="project-nav" aria-label="다른 프로젝트">
+    <span class="prev">{newer && <a href={`/portfolio/${newer.id}/`}><small>이전</small>{newer.data.title}</a>}</span>
+    <a class="all" href="/portfolio/">전체 보기</a>
+    <span class="next">{older && <a href={`/portfolio/${older.id}/`}><small>다음</small>{older.data.title}</a>}</span>
+  </nav>
+
+  <Lightbox />
+</Base>

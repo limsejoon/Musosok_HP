@@ -1,0 +1,13 @@
+---
+import Base from "../layouts/Base.astro";
+import { site } from "../data/site";
+const instagram = site.social.find((s) => s.label === "Instagram")!.href;
+---
+<Base title="Now">
+  <h1 class="page-title">무슨 일이 일어나고 있나요?<br /><span class="muted">What’s happening?</span></h1>
+  <!-- TODO: 인스타그램 게시물 보여주기 (게시물 직접 선택 또는 Instagram 연동) -->
+  <p class="lead">무소속연구소의 지금 소식은 인스타그램에서 확인하세요.</p>
+  <ul class="contact-links">
+    <li><a href={instagram} target="_blank" rel="noopener">@musosoklab 인스타그램 보기 →</a></li>
+  </ul>
+</Base>

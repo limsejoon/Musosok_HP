@@ -1,0 +1,84 @@
+---
+import { Image } from "astro:assets";
+import logo from "../assets/logo.png";
+import { site, nav } from "../data/site";
+import "../styles/global.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+  image?: string;
+}
+const { title, description = site.description, image } = Astro.props;
+const fullTitle = title ? `${title} – ${site.name}` : site.name;
+const path = Astro.url.pathname;
+const isCurrent = (href: string) =>
+  href === "/" ? path === "/" : path.startsWith(href);
+---
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(path, Astro.site)} />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    {image && <meta property="og:image" content={new URL(image, Astro.site)} />}
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container">
+        <a class="logo" href="/" aria-label={site.name}>
+          <Image src={logo} alt="MUSOSOKLAB" width={300} loading="eager" />
+        </a>
+        <button class="menu-toggle" aria-label="메뉴 열기" aria-expanded="false">☰</button>
+        <nav class="site-nav">
+          <ul>
+            {nav.map((item) => (
+              <li>
+                <a
+                  href={item.href}
+                  aria-current={!item.external && isCurrent(item.href) ? "page" : undefined}
+                  target={item.external ? "_blank" : undefined}
+                  rel={item.external ? "noopener" : undefined}
+                >{item.label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <ul class="social">
+          {site.social.map((s) => <li><a href={s.href} target="_blank" rel="noopener">{s.label}</a></li>)}
+          <li><a href={`mailto:${site.email}`}>Email</a></li>
+        </ul>
+        <p>© {new Date().getFullYear()} Musosok Lab 무소속연구소 · 대표 {site.representative} · 사업자등록번호 {site.businessNumber}</p>
+        <p>{site.address} · {site.phone}</p>
+      </div>
+    </footer>
+
+    <script>
+      const btn = document.querySelector(".menu-toggle");
+      const navEl = document.querySelector(".site-nav");
+      btn?.addEventListener("click", () => {
+        const open = navEl?.classList.toggle("open");
+        btn.setAttribute("aria-expanded", String(open));
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+// Cloudflare 배포 설정: dist/ 폴더(빌드 결과)를 그대로 올리는 정적 사이트입니다.
+{
+  "name": "musosok-hp",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

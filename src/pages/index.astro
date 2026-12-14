@@ -1,0 +1,16 @@
+---
+import Base from "../layouts/Base.astro";
+import { about, history } from "../data/about";
+---
+<Base>
+  <h1 class="page-title">About us</h1>
+  <div class="lead">
+    <p>{about.ko}</p>
+    <p class="muted">{about.en}</p>
+  </div>
+
+  <h2 class="section-title">History</h2>
+  <ul class="history">
+    {history.map((h) => <li><span>{h.year}</span><span>{h.text}</span></li>)}
+  </ul>
+</Base>

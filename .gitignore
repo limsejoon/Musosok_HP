@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.astro/
+.DS_Store
+.env*
+# 워드프레스 원본 백업(35MB)은 로컬에만 보관
+wp-backup/
+.wrangler/

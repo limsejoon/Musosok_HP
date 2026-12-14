@@ -1,0 +1,51 @@
+---
+import { getCollection } from "astro:content";
+import { Image } from "astro:assets";
+import Base from "../../layouts/Base.astro";
+import { categories } from "../../data/site";
+
+const items = (await getCollection("portfolio", (p) => !p.data.draft)).sort(
+  (a, b) => b.data.date.getTime() - a.data.date.getTime(),
+);
+// 프로젝트가 하나라도 있는 분류만 필터에 보여줍니다.
+const used = categories.filter((c) => items.some((i) => i.data.categories.includes(c.slug)));
+---
+<Base title="Portfolio">
+  <div class="filters" role="group" aria-label="분류">
+    <button class="active" data-filter="all">All</button>
+    {used.map((c) => <button data-filter={c.slug}>{c.label}</button>)}
+  </div>
+
+  <div class="grid">
+    {items.map((item, i) => (
+      <a class="card" href={`/portfolio/${item.id}/`} data-cats={item.data.categories.join(" ")}>
+        <div class="thumb">
+          {item.data.cover && (
+            <Image src={item.data.cover} alt={item.data.title} width={600} loading={i < 6 ? "eager" : "lazy"} />
+          )}
+        </div>
+        <h2>{item.data.title}</h2>
+        <p>{item.data.date.getFullYear()}</p>
+      </a>
+    ))}
+  </div>
+
+  <script>
+    const buttons = document.querySelectorAll<HTMLButtonElement>(".filters button");
+    const cards = document.querySelectorAll<HTMLElement>(".card");
+    function apply(filter: string) {
+      buttons.forEach((b) => b.classList.toggle("active", b.dataset.filter === filter));
+      cards.forEach((c) => {
+        c.hidden = filter !== "all" && !(c.dataset.cats || "").split(" ").includes(filter);
+      });
+    }
+    buttons.forEach((b) =>
+      b.addEventListener("click", () => {
+        const f = b.dataset.filter || "all";
+        history.replaceState(null, "", f === "all" ? location.pathname : `#${f}`);
+        apply(f);
+      }),
+    );
+    if (location.hash) apply(decodeURIComponent(location.hash.slice(1)));
+  </script>
+</Base>

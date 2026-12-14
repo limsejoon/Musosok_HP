@@ -1,0 +1,36 @@
+---
+import Base from "../layouts/Base.astro";
+import { site } from "../data/site";
+const greetings = ["안녕!", "Hi", "Hola", "Salut", "Hej", "Merhaba", "Ahoj", "您好", "Ciao", "Hello"];
+---
+<Base title="Contact">
+  <p class="typed">Why not say <span id="typed" data-words={JSON.stringify(greetings)}>Hello</span><span class="cursor">?</span></p>
+  <div class="lead">
+    <p>무소속연구소에게 궁금하신 점이 있으신가요? 메세지를 보내주세요.</p>
+    <p class="muted">Send us an e-mail directly — we’d love to hear from you.</p>
+  </div>
+  <ul class="contact-links">
+    <li><a href={`mailto:${site.email}?subject=Hello!`}>{site.email}</a></li>
+    <li><a href={`tel:${site.phone.replace(/[^+\d]/g, "")}`}>{site.phone}</a></li>
+  </ul>
+  <p class="muted">{site.address}</p>
+
+  <script>
+    const el = document.getElementById("typed");
+    if (el && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const words: string[] = JSON.parse(el.dataset.words || "[]");
+      let w = 0, c = 0, deleting = false;
+      const tick = () => {
+        const word = words[w];
+        c += deleting ? -1 : 1;
+        el.textContent = word.slice(0, c);
+        let delay = deleting ? 60 : 120;
+        if (!deleting && c === word.length) { deleting = true; delay = 1400; }
+        else if (deleting && c === 0) { deleting = false; w = (w + 1) % words.length; delay = 300; }
+        setTimeout(tick, delay);
+      };
+      el.textContent = "";
+      tick();
+    }
+  </script>
+</Base>

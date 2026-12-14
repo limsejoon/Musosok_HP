@@ -1,0 +1,9 @@
+# 예전 워드프레스 주소 → 새 주소 (Cloudflare Pages)
+/home/                        /                         301
+/shop/*                       https://www.bac.sale/     301
+/cart/                        /                         301
+/checkout/                    /                         301
+/my-account/                  /                         301
+/portfolio-category/:cat/     /portfolio/#:cat          301
+/wp-admin/*                   /                         301
+/feed/                        /                         301

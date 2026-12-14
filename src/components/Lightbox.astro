@@ -1,0 +1,61 @@
+---
+// 사진 크게 보기: 페이지의 .photo-link 를 누르면 전체 화면으로 열립니다.
+// 키보드 ← → 로 넘기기, Esc 로 닫기, 휴대폰에서는 좌우로 밀어서 넘기기.
+---
+<dialog class="lightbox" aria-label="사진 크게 보기">
+  <img class="lb-img" alt="" />
+  <button class="lb-btn lb-close" type="button" aria-label="닫기">✕</button>
+  <button class="lb-btn lb-prev" type="button" aria-label="이전 사진">‹</button>
+  <button class="lb-btn lb-next" type="button" aria-label="다음 사진">›</button>
+  <p class="lb-count" aria-live="polite"></p>
+</dialog>
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>(".lightbox")!;
+  const img = dialog.querySelector<HTMLImageElement>(".lb-img")!;
+  const count = dialog.querySelector<HTMLElement>(".lb-count")!;
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(".photo-link")];
+  let index = 0;
+
+  function show(i: number) {
+    index = (i + links.length) % links.length;
+    const link = links[index];
+    img.src = link.href;
+    img.alt = link.querySelector("img")?.alt ?? "";
+    count.textContent = `${index + 1} / ${links.length}`;
+    // 다음·이전 사진 미리 불러오기
+    for (const d of [1, -1]) new Image().src = links[(index + d + links.length) % links.length].href;
+  }
+
+  links.forEach((link, i) =>
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      show(i);
+      dialog.showModal();
+      document.body.style.overflow = "hidden";
+    }),
+  );
+  dialog.addEventListener("close", () => {
+    document.body.style.overflow = "";
+    links[index]?.focus();
+  });
+
+  const single = links.length < 2;
+  dialog.querySelectorAll<HTMLElement>(".lb-prev, .lb-next, .lb-count").forEach((el) => (el.hidden = single));
+  dialog.querySelector(".lb-close")!.addEventListener("click", () => dialog.close());
+  dialog.querySelector(".lb-prev")!.addEventListener("click", () => show(index - 1));
+  dialog.querySelector(".lb-next")!.addEventListener("click", () => show(index + 1));
+  // 사진 바깥(어두운 배경)을 누르면 닫기
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") show(index - 1);
+    if (e.key === "ArrowRight") show(index + 1);
+  });
+
+  let startX = 0;
+  dialog.addEventListener("touchstart", (e) => { startX = e.touches[0].clientX; }, { passive: true });
+  dialog.addEventListener("touchend", (e) => {
+    const dx = e.changedTouches[0].clientX - startX;
+    if (Math.abs(dx) > 50 && !single) show(index + (dx < 0 ? 1 : -1));
+  });
+</script>
