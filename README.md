@@ -13,6 +13,7 @@ Astro로 만든 정적 사이트입니다. GitHub(main)에 올리면 Cloudflare 
 - 상세 페이지: 사진 격자 + 클릭하면 전체 화면 보기
 - 예전 워드프레스 주소는 새 주소로 자동 연결 (`public/_redirects`)
 - 사진이 없는 프로젝트: A-Stand Shade Structure, Modular Moving Wall
+- 자세한 작업 기록과 남은 일: [docs/작업기록.md](docs/작업기록.md)
 
 ## 자주 하는 수정
 
