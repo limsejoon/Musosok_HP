@@ -1,0 +1,198 @@
+diff --git a/.claude/launch.json b/.claude/launch.json
+index 28c5cf0..3cf4152 100644
+--- a/.claude/launch.json
++++ b/.claude/launch.json
+@@ -6,6 +6,13 @@
+       "runtimeExecutable": "npm",
+       "runtimeArgs": ["run", "dev", "--", "--port", "4321"],
+       "port": 4321
++    },
++    {
++      "name": "iphone",
++      "runtimeExecutable": "python",
++      "runtimeArgs": ["-m", "http.server", "4322", "--bind", "127.0.0.1", "--directory", "tools"],
++      "port": 4322,
++      "url": "http://localhost:4322"
+     }
+   ]
+ }
+diff --git a/tools/index.html b/tools/index.html
+new file mode 100644
+index 0000000..d9d2bb1
+--- /dev/null
++++ b/tools/index.html
+@@ -0,0 +1,174 @@
++<!doctype html>
++<!--
++  가상 아이폰 미리보기 (내 컴퓨터 전용 도구)
++  - 먼저 미리보기 서버를 켭니다: npm run dev  (http://localhost:4321)
++  - 이 파일을 브라우저로 열면 아이폰 화면 크기 안에 사이트가 보입니다.
++  - 화면 폭이 실제 아이폰과 같아서 레이아웃은 똑같이 보입니다.
++    (글꼴 렌더링, 터치 반응, 사파리 주소창 동작까지 똑같지는 않습니다.)
++-->
++<html lang="ko">
++<head>
++<meta charset="utf-8" />
++<title>아이폰 미리보기 – 무소속연구소</title>
++<style>
++  :root { --w: 393px; --h: 852px; }
++  * { box-sizing: border-box; }
++  body {
++    margin: 0; min-height: 100vh; background: #e9e9ec; color: #111;
++    font-family: -apple-system, "Pretendard", "Apple SD Gothic Neo", "Segoe UI", sans-serif;
++    display: flex; gap: 40px; align-items: flex-start; justify-content: center; padding: 28px 16px;
++  }
++  .panel { width: 220px; font-size: 14px; position: sticky; top: 28px; }
++  .panel h1 { font-size: 17px; margin: 0 0 4px; }
++  .panel p { margin: 0 0 16px; color: #666; font-size: 12.5px; line-height: 1.5; }
++  .panel h2 { font-size: 12px; color: #888; font-weight: 600; margin: 18px 0 6px; }
++  .panel button {
++    display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 7px 10px;
++    border: 1px solid #c8c8cc; background: #fff; border-radius: 8px; font: inherit; cursor: pointer;
++  }
++  .panel button.on { background: #111; color: #fff; border-color: #111; }
++  .panel .size { color: #888; font-size: 12px; margin-left: 4px; }
++
++  /* 아이폰 본체 */
++  .phone {
++    width: calc(var(--w) + 24px); height: calc(var(--h) + 24px);
++    background: #1c1c1e; border-radius: 64px; padding: 12px; position: relative;
++    box-shadow: 0 0 0 2px #3a3a3c, 0 30px 60px rgba(0,0,0,.25);
++    flex: none;
++  }
++  .phone.se { border-radius: 40px; }
++  .screen {
++    width: var(--w); height: var(--h); border-radius: 52px; overflow: hidden;
++    background: #fff; display: flex; flex-direction: column; position: relative;
++  }
++  .phone.se .screen { border-radius: 4px; }
++  /* 상태 표시줄 (시간, 배터리) */
++  .status {
++    height: 54px; flex: none; display: flex; align-items: center; justify-content: space-between;
++    padding: 6px 30px 0 34px; font-size: 16px; font-weight: 600; background: #fff;
++  }
++  .phone.se .status { height: 20px; font-size: 12px; padding: 0 8px; }
++  .island {
++    position: absolute; top: 11px; left: 50%; transform: translateX(-50%);
++    width: 122px; height: 35px; background: #000; border-radius: 20px; z-index: 2;
++  }
++  .phone.se .island { display: none; }
++  /* 윈도우 스크롤바 폭만큼 화면을 넓히고 잘라내서, 사이트가 보는 화면 폭을 아이폰과 똑같이 맞춥니다. */
++  .viewport { flex: 1; overflow: hidden; position: relative; }
++  iframe { border: 0; height: 100%; width: calc(100% + var(--sb, 0px)); display: block; background: #fff; }
++  /* 창 높이에 맞게 아이폰 전체를 줄여서 보여줍니다. */
++  .stage { flex: none; transform-origin: top center; }
++  /* 사파리 아래쪽 주소창 */
++  .safari {
++    flex: none; height: 84px; background: #f6f6f8; border-top: 1px solid #ddd;
++    padding: 8px 14px 0; font-size: 13px; color: #333;
++  }
++  .phone.se .safari { height: 74px; }
++  .url {
++    background: #e6e6ea; border-radius: 12px; height: 38px; display: flex; align-items: center;
++    justify-content: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
++  }
++  .home { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: #111; }
++  .phone.se .home { display: none; }
++  .err { position: absolute; inset: 120px 24px auto; text-align: center; color: #b00; font-size: 14px; display: none; }
++</style>
++</head>
++<body>
++  <div class="panel">
++    <h1>아이폰 미리보기</h1>
++    <p>사이트를 실제 아이폰과 같은 화면 폭으로 보여줍니다. 화면 안에서 스크롤하고 눌러 볼 수 있습니다.</p>
++
++    <h2>기종</h2>
++    <div id="models"></div>
++
++    <h2>바로 가기</h2>
++    <div id="pages"></div>
++
++    <h2>보기</h2>
++    <button id="reload">↻ 새로고침</button>
++  </div>
++
++  <div class="stage" id="stage"><div class="phone" id="phone">
++    <div class="screen">
++      <div class="island"></div>
++      <div class="status"><span id="clock">9:41</span><span style="font-size:13px">5G ▮▮▮ 🔋</span></div>
++      <div class="viewport"><iframe id="site" title="사이트 미리보기"></iframe></div>
++      <div class="safari"><div class="url">🔒 <span id="url">musosoklab.com</span></div></div>
++      <div class="home"></div>
++      <div class="err" id="err">미리보기 서버가 꺼져 있는 것 같습니다.<br>터미널에서 <b>npm.cmd run dev</b>를 실행하세요.</div>
++    </div>
++  </div></div>
++
++<script>
++  const BASE = "http://localhost:4321";
++  // 화면 크기는 사파리에서 보이는 CSS 픽셀 기준입니다.
++  const models = [
++    { name: "iPhone 15 / 16", w: 393, h: 852 },
++    { name: "iPhone 15 Pro Max", w: 430, h: 932 },
++    { name: "iPhone 13 mini", w: 375, h: 812 },
++    { name: "iPhone SE", w: 375, h: 667, se: true },
++  ];
++  const pages = [
++    ["첫 화면", "/"],
++    ["About us", "/about/"],
++    ["Contact", "/contact/"],
++    ["상세: 1010festival", "/portfolio/1010festival/"],
++    ["상세: 2026 bac. 홍대", "/portfolio/2026-bac-art-fair-홍대아트앤디자인밸리/"],
++  ];
++  const phone = document.getElementById("phone");
++  const frame = document.getElementById("site");
++  const urlEl = document.getElementById("url");
++
++  // 이 브라우저의 스크롤바 폭을 재서 화면 폭 보정에 씁니다.
++  const probe = Object.assign(document.createElement("div"), { style: "width:100px;height:100px;overflow:scroll;position:absolute;top:-999px" });
++  document.body.append(probe);
++  document.documentElement.style.setProperty("--sb", probe.offsetWidth - probe.clientWidth + "px");
++  probe.remove();
++
++  const stage = document.getElementById("stage");
++  let current = models[0];
++  function fit() {
++    const s = Math.min(1, (innerHeight - 56) / (current.h + 24));
++    phone.style.transform = `scale(${s})`;
++    phone.style.transformOrigin = "top left";
++    stage.style.height = (current.h + 24) * s + "px";
++    stage.style.width = (current.w + 24) * s + "px";
++  }
++  addEventListener("resize", fit);
++
++  function setModel(m, btn) {
++    current = m;
++    document.documentElement.style.setProperty("--w", m.w + "px");
++    document.documentElement.style.setProperty("--h", m.h + "px");
++    phone.classList.toggle("se", !!m.se);
++    document.querySelectorAll("#models button").forEach((b) => b.classList.toggle("on", b === btn));
++    fit();
++  }
++  function go(path) {
++    frame.src = BASE + encodeURI(path);
++    urlEl.textContent = "musosoklab.com" + (path === "/" ? "" : decodeURI(path));
++  }
++  models.forEach((m, i) => {
++    const b = document.createElement("button");
++    b.innerHTML = `${m.name}<span class="size">${m.w}×${m.h}</span>`;
++    b.onclick = () => setModel(m, b);
++    document.getElementById("models").append(b);
++    if (i === 0) setModel(m, b);
++  });
++  pages.forEach(([label, path]) => {
++    const b = document.createElement("button");
++    b.textContent = label;
++    b.onclick = () => go(path);
++    document.getElementById("pages").append(b);
++  });
++  document.getElementById("reload").onclick = () => (frame.src = frame.src);
++  // 화면 안에서 링크를 눌러 이동하면 주소창 글자도 바꿉니다.
++  frame.addEventListener("load", () => {
++    try { urlEl.textContent = "musosoklab.com" + decodeURI(frame.contentWindow.location.pathname).replace(/^\/$/, ""); } catch {}
++  });
++  // 서버가 꺼져 있으면 안내를 보여줍니다.
++  fetch(BASE, { mode: "no-cors" }).catch(() => (document.getElementById("err").style.display = "block"));
++  go("/");
++</script>
++</body>
++</html>

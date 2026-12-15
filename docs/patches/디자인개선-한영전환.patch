@@ -1,0 +1,1348 @@
+diff --git a/src/components/PortfolioGrid.astro b/src/components/PortfolioGrid.astro
+new file mode 100644
+index 0000000..9ca5bd9
+--- /dev/null
++++ b/src/components/PortfolioGrid.astro
+@@ -0,0 +1,94 @@
++---
++// 포트폴리오 목록 (분류 필터 + 사진 목록). 첫 화면(/)과 /portfolio/ 에서 함께 씁니다.
++// 사진은 자르지 않고 원래 비율대로 보여줍니다: 높이는 같고 폭은 사진마다 다릅니다.
++import { getCollection } from "astro:content";
++import { Image } from "astro:assets";
++import { categories } from "../data/site";
++
++const items = (await getCollection("portfolio", (p) => !p.data.draft)).sort(
++  (a, b) => b.data.date.getTime() - a.data.date.getTime(),
++);
++// 프로젝트가 하나라도 있는 분류만 필터에 보여줍니다.
++const used = categories.filter((c) => items.some((i) => i.data.categories.includes(c.slug)));
++// 사진의 가로÷세로 비율. 너무 길쭉한 사진은 목록이 깨지지 않게 범위를 제한합니다.
++const ratio = (w?: number, h?: number) => (w && h ? Math.min(2.2, Math.max(0.6, w / h)) : 4 / 3);
++
++// bilingual: 한글/English 전환 버튼을 보여줄지 (지금은 첫 화면에서만 켭니다)
++const { bilingual = false } = Astro.props as { bilingual?: boolean };
++// 한글·영문 두 가지를 모두 넣어 두고, 고른 언어만 화면에 보이게 합니다.
++const T = (ko: string, en?: string) =>
++  bilingual ? `<span lang="ko">${esc(ko)}</span><span lang="en">${esc(en || ko)}</span>` : esc(ko);
++function esc(s: string) {
++  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
++}
++---
++<div class:list={["portfolio", { bi: bilingual }]}>
++{bilingual && (
++  // 지난번에 고른 언어를 화면이 그려지기 전에 적용합니다(깜빡임 방지).
++  <script is:inline>
++    try { if (localStorage.getItem("lang") === "en") document.currentScript.parentElement.classList.add("en"); } catch (e) {}
++  </script>
++)}
++<div class="filters-row">
++  <div class="filters" role="group" aria-label="분류">
++    <button class="active" data-filter="all" set:html={T("전체", "All")} />
++    {used.map((c) => <button data-filter={c.slug} title={bilingual ? undefined : c.label} set:html={T(c.short, c.en)} />)}
++  </div>
++  {bilingual && (
++    <div class="lang-switch" role="group" aria-label="언어 Language">
++      <button data-lang="ko" lang="ko">한글</button>
++      <button data-lang="en" lang="en">English</button>
++    </div>
++  )}
++</div>
++
++<div class="grid">
++  {items.map((item, i) => {
++    const ar = ratio(item.data.cover?.width, item.data.cover?.height);
++    return (
++      <a class="card" href={`/portfolio/${item.id}/`} data-cats={item.data.categories.join(" ")} style={`--ar: ${ar.toFixed(3)}`}>
++        <div class="thumb">
++          {item.data.cover && (
++            <Image src={item.data.cover} alt={item.data.title} width={Math.min(1100, Math.round(ar * 520))} loading={i < 8 ? "eager" : "lazy"} />
++          )}
++        </div>
++        <h2 set:html={T(item.data.title, item.data.titleEn)} />
++      </a>
++    );
++  })}
++</div>
++</div>
++
++<script>
++  // 한글 / English 전환 (첫 화면에만 있음). 고른 언어는 다음 방문 때도 기억합니다.
++  const box = document.querySelector<HTMLElement>(".portfolio.bi");
++  const langButtons = document.querySelectorAll<HTMLButtonElement>(".lang-switch button");
++  function setLang(lang: string) {
++    box?.classList.toggle("en", lang === "en");
++    langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
++    try { localStorage.setItem("lang", lang); } catch {}
++  }
++  if (box) {
++    setLang(box.classList.contains("en") ? "en" : "ko");
++    langButtons.forEach((b) => b.addEventListener("click", () => setLang(b.dataset.lang || "ko")));
++  }
++</script>
++
++<script>
++  const buttons = document.querySelectorAll<HTMLButtonElement>(".filters button[data-filter]");
++  const cards = document.querySelectorAll<HTMLElement>(".card");
++  function apply(filter: string) {
++    buttons.forEach((b) => b.classList.toggle("active", b.dataset.filter === filter));
++    cards.forEach((c) => {
++      c.hidden = filter !== "all" && !(c.dataset.cats || "").split(" ").includes(filter);
++    });
++  }
++  buttons.forEach((b) =>
++    b.addEventListener("click", () => {
++      const f = b.dataset.filter || "all";
++      history.replaceState(null, "", f === "all" ? location.pathname : `#${f}`);
++      apply(f);
++    }),
++  );
++  if (location.hash) apply(decodeURIComponent(location.hash.slice(1)));
++</script>
+diff --git a/src/content.config.ts b/src/content.config.ts
+index 37058b6..a943431 100644
+--- a/src/content.config.ts
++++ b/src/content.config.ts
+@@ -12,6 +12,8 @@ const portfolio = defineCollection({
+   schema: ({ image }) =>
+     z.object({
+       title: z.string(),
++      // 영문 제목: 첫 화면을 English로 볼 때 씁니다. 없으면 title을 그대로 씁니다.
++      titleEn: z.string().optional(),
+       date: z.coerce.date(),
+       categories: z.array(z.enum(categorySlugs)).default([]),
+       cover: image().optional(),
+diff --git a/src/content/portfolio/1010festival/index.md b/src/content/portfolio/1010festival/index.md
+index e3402c4..c74c50c 100644
+--- a/src/content/portfolio/1010festival/index.md
++++ b/src/content/portfolio/1010festival/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "1010festival"
++titleEn: "1010 Festival"
+ date: 2015-05-01
+ categories: [local]
+ cover: ./cover.png
+diff --git a/src/content/portfolio/123-sabi-craft-village/index.md b/src/content/portfolio/123-sabi-craft-village/index.md
+index 57f514c..7efc280 100644
+--- a/src/content/portfolio/123-sabi-craft-village/index.md
++++ b/src/content/portfolio/123-sabi-craft-village/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "123 사비 공예마을 규암"
++titleEn: "123 Sabi Craft Village, Gyuam"
+ date: 2020-12-03
+ categories: [exhibition]
+ cover: ./cover.jpeg
+diff --git a/src/content/portfolio/2019-becoming-a-collector-yeonhui-art-fair/index.md b/src/content/portfolio/2019-becoming-a-collector-yeonhui-art-fair/index.md
+index aa3b93d..6cb5fc4 100644
+--- a/src/content/portfolio/2019-becoming-a-collector-yeonhui-art-fair/index.md
++++ b/src/content/portfolio/2019-becoming-a-collector-yeonhui-art-fair/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2019 Becoming a Collector 연희동 아트페어"
++titleEn: "2019 Becoming a Collector: Yeonhui Art Fair"
+ date: 2019-10-11
+ categories: [space-design, exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/2020-seodaemun_n/index.md b/src/content/portfolio/2020-seodaemun_n/index.md
+index 33b6281..6f84f3f 100644
+--- a/src/content/portfolio/2020-seodaemun_n/index.md
++++ b/src/content/portfolio/2020-seodaemun_n/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2020 #서대문엔"
++titleEn: "2020 #Seodaemun_N"
+ date: 2020-05-01
+ categories: [local]
+ cover: ./cover.jpeg
+diff --git a/src/content/portfolio/2021-seodaemun_n-2/index.md b/src/content/portfolio/2021-seodaemun_n-2/index.md
+index 8da16e9..4377413 100644
+--- a/src/content/portfolio/2021-seodaemun_n-2/index.md
++++ b/src/content/portfolio/2021-seodaemun_n-2/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2022 #서대문엔"
++titleEn: "2022 #Seodaemun_N"
+ date: 2023-02-16
+ categories: [public-art, local]
+ cover: ./cover.png
+diff --git a/src/content/portfolio/2021-seodaemun_n/index.md b/src/content/portfolio/2021-seodaemun_n/index.md
+index 47b94eb..e1b63fc 100644
+--- a/src/content/portfolio/2021-seodaemun_n/index.md
++++ b/src/content/portfolio/2021-seodaemun_n/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2021 #서대문엔"
++titleEn: "2021 #Seodaemun_N"
+ date: 2021-12-30
+ categories: [local]
+ cover: ./cover.jpeg
+diff --git a/src/content/portfolio/2022-bac/index.md b/src/content/portfolio/2022-bac/index.md
+index faa8103..9f0f27c 100644
+--- a/src/content/portfolio/2022-bac/index.md
++++ b/src/content/portfolio/2022-bac/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2022 bac 속초아트페어"
++titleEn: "2022 bac Sokcho Art Fair"
+ date: 2023-02-16
+ categories: [space-design, exhibition, local]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/2023-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md" "b/src/content/portfolio/2023-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
+index 5d662f1..0cff776 100644
+--- "a/src/content/portfolio/2023-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
++++ "b/src/content/portfolio/2023-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "2023 bac 속초아트페어"
++titleEn: "2023 bac Sokcho Art Fair"
+ date: 2023-07-20
+ categories: [space-design, exhibition, local]
+ cover: ./cover.jpeg
+diff --git "a/src/content/portfolio/2024-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md" "b/src/content/portfolio/2024-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
+index db2cb69..26689f2 100644
+--- "a/src/content/portfolio/2024-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
++++ "b/src/content/portfolio/2024-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "2024 bac 속초아트페어"
++titleEn: "2024 bac Sokcho Art Fair"
+ date: 2024-08-26
+ categories: [space-design, public-art, exhibition, local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/2024-becoming-a-companion/index.md b/src/content/portfolio/2024-becoming-a-companion/index.md
+index bbf8463..7f889ec 100644
+--- a/src/content/portfolio/2024-becoming-a-companion/index.md
++++ b/src/content/portfolio/2024-becoming-a-companion/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2024 becoming a companion"
++titleEn: "2024 Becoming a Companion"
+ date: 2024-08-29
+ categories: [public-art, exhibition, local]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/2025-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md" "b/src/content/portfolio/2025-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
+index e331e85..69caaa4 100644
+--- "a/src/content/portfolio/2025-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
++++ "b/src/content/portfolio/2025-bac-\354\206\215\354\264\210\354\225\204\355\212\270\355\216\230\354\226\264/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "2025 bac 속초아트페어"
++titleEn: "2025 bac Sokcho Art Fair"
+ date: 2025-09-04
+ categories: [space-design, public-art, exhibition, local]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/2026-bac-art-fair-\354\240\200\354\212\244\355\224\274\354\212\244\355\217\254\354\273\244\354\212\244/index.md" "b/src/content/portfolio/2026-bac-art-fair-\354\240\200\354\212\244\355\224\274\354\212\244\355\217\254\354\273\244\354\212\244/index.md"
+index 41b56a7..2caea25 100644
+--- "a/src/content/portfolio/2026-bac-art-fair-\354\240\200\354\212\244\355\224\274\354\212\244\355\217\254\354\273\244\354\212\244/index.md"
++++ "b/src/content/portfolio/2026-bac-art-fair-\354\240\200\354\212\244\355\224\274\354\212\244\355\217\254\354\273\244\354\212\244/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "2026 bac. Art Fair 저스피스포커스"
++titleEn: "2026 bac. Art Fair: JUSPEACE FOCUS"
+ date: 2026-12-12
+ categories: [space-design, public-art, art-education, exhibition]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/2026-bac-art-fair-\355\231\215\353\214\200\354\225\204\355\212\270\354\225\244\353\224\224\354\236\220\354\235\270\353\260\270\353\246\254/index.md" "b/src/content/portfolio/2026-bac-art-fair-\355\231\215\353\214\200\354\225\204\355\212\270\354\225\244\353\224\224\354\236\220\354\235\270\353\260\270\353\246\254/index.md"
+index 2906cd0..af5e831 100644
+--- "a/src/content/portfolio/2026-bac-art-fair-\355\231\215\353\214\200\354\225\204\355\212\270\354\225\244\353\224\224\354\236\220\354\235\270\353\260\270\353\246\254/index.md"
++++ "b/src/content/portfolio/2026-bac-art-fair-\355\231\215\353\214\200\354\225\204\355\212\270\354\225\244\353\224\224\354\236\220\354\235\270\353\260\270\353\246\254/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "2026 bac. Art Fair  홍대아트앤디자인밸리"
++titleEn: "2026 bac. Art Fair: Hongik Art & Design Valley"
+ date: 2026-12-12
+ categories: [space-design, public-art, art-education, exhibition, local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/a-flaneurs-walk-in-seoul/index.md b/src/content/portfolio/a-flaneurs-walk-in-seoul/index.md
+index b0f6711..24efa6d 100644
+--- a/src/content/portfolio/a-flaneurs-walk-in-seoul/index.md
++++ b/src/content/portfolio/a-flaneurs-walk-in-seoul/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "만보객의 서울유랑"
++titleEn: "A Flâneur’s Walk in Seoul"
+ date: 2016-08-04
+ categories: [public-art]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/a-stand-shade-structure/index.md b/src/content/portfolio/a-stand-shade-structure/index.md
+index 951c1d3..11059c7 100644
+--- a/src/content/portfolio/a-stand-shade-structure/index.md
++++ b/src/content/portfolio/a-stand-shade-structure/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "A-Stand Shade Structure"
++titleEn: "A-Stand Shade Structure"
+ date: 2023-07-25
+ categories: [object]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/bac-buyeo-artfair-2021/index.md b/src/content/portfolio/bac-buyeo-artfair-2021/index.md
+index f9daaca..fc24728 100644
+--- a/src/content/portfolio/bac-buyeo-artfair-2021/index.md
++++ b/src/content/portfolio/bac-buyeo-artfair-2021/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2021 bac 부여아트페어"
++titleEn: "2021 bac Buyeo Art Fair"
+ date: 2021-09-30
+ categories: [space-design, exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/bac-suncheon-artfair-2020/index.md b/src/content/portfolio/bac-suncheon-artfair-2020/index.md
+index acb78b7..2d5b098 100644
+--- a/src/content/portfolio/bac-suncheon-artfair-2020/index.md
++++ b/src/content/portfolio/bac-suncheon-artfair-2020/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2020 bac 순천아트페어"
++titleEn: "2020 bac Suncheon Art Fair"
+ date: 2020-08-29
+ categories: [space-design, exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/becoming-a-collector/index.md b/src/content/portfolio/becoming-a-collector/index.md
+index b9b7105..82baae8 100644
+--- a/src/content/portfolio/becoming-a-collector/index.md
++++ b/src/content/portfolio/becoming-a-collector/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Becoming a Collector"
++titleEn: "Becoming a Collector"
+ date: 2010-08-05
+ categories: [exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/beyond-the-ridge/index.md b/src/content/portfolio/beyond-the-ridge/index.md
+index a274c82..3ff3541 100644
+--- a/src/content/portfolio/beyond-the-ridge/index.md
++++ b/src/content/portfolio/beyond-the-ridge/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Beyond the Ridge 한국의 산악인 36인 인물사진전"
++titleEn: "Beyond the Ridge: Portraits of 36 Korean Mountaineers"
+ date: 2023-02-16
+ categories: [exhibition]
+ cover: ./cover.png
+diff --git a/src/content/portfolio/cargo-bike/index.md b/src/content/portfolio/cargo-bike/index.md
+index c7e5c8c..64f67c1 100644
+--- a/src/content/portfolio/cargo-bike/index.md
++++ b/src/content/portfolio/cargo-bike/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Cargo Bike"
++titleEn: "Cargo Bike"
+ date: 2022-05-17
+ categories: [object]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/check-in-yeonhui/index.md b/src/content/portfolio/check-in-yeonhui/index.md
+index c06f658..9fbe128 100644
+--- a/src/content/portfolio/check-in-yeonhui/index.md
++++ b/src/content/portfolio/check-in-yeonhui/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "CHECK-IN 연희동"
++titleEn: "CHECK-IN Yeonhui"
+ date: 2019-03-08
+ categories: [exhibition]
+ cover: ./cover.png
+diff --git a/src/content/portfolio/chunky-cow-club-tour/index.md b/src/content/portfolio/chunky-cow-club-tour/index.md
+index 8b93826..bc788ff 100644
+--- a/src/content/portfolio/chunky-cow-club-tour/index.md
++++ b/src/content/portfolio/chunky-cow-club-tour/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Chunky Cow Club Tour"
++titleEn: "Chunky Cow Club Tour"
+ date: 2021-11-29
+ categories: [space-design, exhibition]
+ cover: ./cover.jpeg
+diff --git a/src/content/portfolio/connect-to-community-local-art-education-2/index.md b/src/content/portfolio/connect-to-community-local-art-education-2/index.md
+index 0ff95d3..1533c22 100644
+--- a/src/content/portfolio/connect-to-community-local-art-education-2/index.md
++++ b/src/content/portfolio/connect-to-community-local-art-education-2/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2020 다음을 위한 닿음"
++titleEn: "2020 Connect to Community"
+ date: 2020-12-01
+ categories: [art-education]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/connect-to-community-local-art-education-3/index.md b/src/content/portfolio/connect-to-community-local-art-education-3/index.md
+index f2b4939..9997335 100644
+--- a/src/content/portfolio/connect-to-community-local-art-education-3/index.md
++++ b/src/content/portfolio/connect-to-community-local-art-education-3/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2021 다음을 위한 닿음"
++titleEn: "2021 Connect to Community"
+ date: 2021-12-30
+ categories: [art-education]
+ cover: ./cover.png
+diff --git a/src/content/portfolio/connect-to-community-local-art-education/index.md b/src/content/portfolio/connect-to-community-local-art-education/index.md
+index 7e26112..f10be65 100644
+--- a/src/content/portfolio/connect-to-community-local-art-education/index.md
++++ b/src/content/portfolio/connect-to-community-local-art-education/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2019 다음을 위한 닿음"
++titleEn: "2019 Connect to Community"
+ date: 2019-06-01
+ categories: [art-education]
+ cover: ./cover.png
+diff --git a/src/content/portfolio/failure-farmer/index.md b/src/content/portfolio/failure-farmer/index.md
+index 8e30451..0003c0e 100644
+--- a/src/content/portfolio/failure-farmer/index.md
++++ b/src/content/portfolio/failure-farmer/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "실패하는 농부"
++titleEn: "Failure Farmer"
+ date: 2017-05-23
+ categories: [exhibition]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/galaxy-craft-2026-\352\260\244\353\237\255\354\213\234-\353\241\234\353\264\207\355\214\214\355\201\254/index.md" "b/src/content/portfolio/galaxy-craft-2026-\352\260\244\353\237\255\354\213\234-\353\241\234\353\264\207\355\214\214\355\201\254/index.md"
+index b6a5d74..c054e6a 100644
+--- "a/src/content/portfolio/galaxy-craft-2026-\352\260\244\353\237\255\354\213\234-\353\241\234\353\264\207\355\214\214\355\201\254/index.md"
++++ "b/src/content/portfolio/galaxy-craft-2026-\352\260\244\353\237\255\354\213\234-\353\241\234\353\264\207\355\214\214\355\201\254/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "Galaxy Craft 2026 @갤럭시 로봇파크"
++titleEn: "Galaxy Craft 2026 @ Galaxy Robot Park"
+ date: 2026-12-13
+ categories: [public-art, exhibition]
+ cover: ./01.jpg
+diff --git a/src/content/portfolio/galaxy-craft/index.md b/src/content/portfolio/galaxy-craft/index.md
+index 314aa9e..073c93f 100644
+--- a/src/content/portfolio/galaxy-craft/index.md
++++ b/src/content/portfolio/galaxy-craft/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Galaxy Craft 2025 @IFC 갤럭시코퍼레이션 신사옥"
++titleEn: "Galaxy Craft 2025 @ IFC, Galaxy Corporation"
+ date: 2026-02-06
+ categories: [exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/genyomeproject-2017/index.md b/src/content/portfolio/genyomeproject-2017/index.md
+index d9d792d..7ce807c 100644
+--- a/src/content/portfolio/genyomeproject-2017/index.md
++++ b/src/content/portfolio/genyomeproject-2017/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2017 개념 스터디"
++titleEn: "2017 Genyome Study"
+ date: 2017-06-01
+ categories: [study]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/genyomeproject-2018-the-companion-art-manifesto/index.md b/src/content/portfolio/genyomeproject-2018-the-companion-art-manifesto/index.md
+index 3b831d2..ee512a1 100644
+--- a/src/content/portfolio/genyomeproject-2018-the-companion-art-manifesto/index.md
++++ b/src/content/portfolio/genyomeproject-2018-the-companion-art-manifesto/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2018 반려예술선언"
++titleEn: "2018 The Companion Art Manifesto"
+ date: 2018-05-01
+ categories: [study, local]
+ cover: ./cover.png
+diff --git a/src/content/portfolio/genyomeproject-2019-the-companion-art-action/index.md b/src/content/portfolio/genyomeproject-2019-the-companion-art-action/index.md
+index 5003042..9e2b955 100644
+--- a/src/content/portfolio/genyomeproject-2019-the-companion-art-action/index.md
++++ b/src/content/portfolio/genyomeproject-2019-the-companion-art-action/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2019 반려예술행동"
++titleEn: "2019 The Companion Art Action"
+ date: 2019-06-01
+ categories: [study, exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/gongxi-gongxi-2017/index.md b/src/content/portfolio/gongxi-gongxi-2017/index.md
+index d651c2c..cfa33d9 100644
+--- a/src/content/portfolio/gongxi-gongxi-2017/index.md
++++ b/src/content/portfolio/gongxi-gongxi-2017/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "꽁시꽁시 : 친구의 힘(朋友的力量) 展"
++titleEn: "Gongxi Gongxi 2017: The Power of Friends"
+ date: 2017-01-17
+ categories: [exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/gongxi-gongxi-2019-how-have-you-been/index.md b/src/content/portfolio/gongxi-gongxi-2019-how-have-you-been/index.md
+index b467a6b..e6cb202 100644
+--- a/src/content/portfolio/gongxi-gongxi-2019-how-have-you-been/index.md
++++ b/src/content/portfolio/gongxi-gongxi-2019-how-have-you-been/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "《꽁시꽁시 : 안녕하신가요?》展"
++titleEn: "Gongxi Gongxi 2019: How Have You Been?"
+ date: 2019-02-22
+ categories: [exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/gongxi-gongxi-another-floor/index.md b/src/content/portfolio/gongxi-gongxi-another-floor/index.md
+index 343f2fd..3d87006 100644
+--- a/src/content/portfolio/gongxi-gongxi-another-floor/index.md
++++ b/src/content/portfolio/gongxi-gongxi-another-floor/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "《꽁시꽁시 : 이층(異層)》展"
++titleEn: "Gongxi Gongxi: Another Floor"
+ date: 2018-01-27
+ categories: [exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/goout-stanley/index.md b/src/content/portfolio/goout-stanley/index.md
+index 3fb61ec..1442680 100644
+--- a/src/content/portfolio/goout-stanley/index.md
++++ b/src/content/portfolio/goout-stanley/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2022 GO OUT CAMP  – STANLEY"
++titleEn: "2022 GO OUT CAMP – STANLEY"
+ date: 2023-02-16
+ categories: [space-design, object]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/hmg-global-partnership-center/index.md b/src/content/portfolio/hmg-global-partnership-center/index.md
+index b9108a0..a21a2f8 100644
+--- a/src/content/portfolio/hmg-global-partnership-center/index.md
++++ b/src/content/portfolio/hmg-global-partnership-center/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "현대자동차그룹 글로벌상생협력센터 상생홀"
++titleEn: "Hyundai Motor Group Global Partnership Center"
+ date: 2019-11-01
+ categories: [exhibition]
+ cover: ./cover.jpeg
+diff --git a/src/content/portfolio/ibc-tank/index.md b/src/content/portfolio/ibc-tank/index.md
+index 65b1202..35f312f 100644
+--- a/src/content/portfolio/ibc-tank/index.md
++++ b/src/content/portfolio/ibc-tank/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "IBC tank"
++titleEn: "IBC Tank"
+ date: 2022-05-17
+ categories: [object]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/jam-farm-sale/index.md b/src/content/portfolio/jam-farm-sale/index.md
+index 5092569..7ea4cc3 100644
+--- a/src/content/portfolio/jam-farm-sale/index.md
++++ b/src/content/portfolio/jam-farm-sale/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "잠깐만팜 프로젝트"
++titleEn: "jam.farm.sale"
+ date: 2017-03-01
+ categories: [public-art, study, exhibition, local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/jangsumoijang/index.md b/src/content/portfolio/jangsumoijang/index.md
+index 6f91633..5faf7fc 100644
+--- a/src/content/portfolio/jangsumoijang/index.md
++++ b/src/content/portfolio/jangsumoijang/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "장수모이장"
++titleEn: "Jangsumoijang Market"
+ date: 2017-11-04
+ categories: [space-design]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/journey-to-the-craftmanship/index.md b/src/content/portfolio/journey-to-the-craftmanship/index.md
+index 24ea807..803222e 100644
+--- a/src/content/portfolio/journey-to-the-craftmanship/index.md
++++ b/src/content/portfolio/journey-to-the-craftmanship/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "빛나는 장인 정신으로의 여행"
++titleEn: "A Journey to Craftsmanship"
+ date: 2013-12-19
+ categories: [exhibition]
+ cover: ./cover.png
+diff --git a/src/content/portfolio/kanu-signature-exhibition/index.md b/src/content/portfolio/kanu-signature-exhibition/index.md
+index b89713f..aa8d097 100644
+--- a/src/content/portfolio/kanu-signature-exhibition/index.md
++++ b/src/content/portfolio/kanu-signature-exhibition/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "카누 시그니처展"
++titleEn: "KANU Signature Exhibition"
+ date: 2018-12-15
+ categories: [exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/modular-exhibition-furniture/index.md b/src/content/portfolio/modular-exhibition-furniture/index.md
+index 72c9553..65b4e05 100644
+--- a/src/content/portfolio/modular-exhibition-furniture/index.md
++++ b/src/content/portfolio/modular-exhibition-furniture/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Modular Exhibition Furniture"
++titleEn: "Modular Exhibition Furniture"
+ date: 2022-05-17
+ categories: [object]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/modular-moving-wall/index.md b/src/content/portfolio/modular-moving-wall/index.md
+index 796e82a..f4e2f30 100644
+--- a/src/content/portfolio/modular-moving-wall/index.md
++++ b/src/content/portfolio/modular-moving-wall/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Modular Moving Wall"
++titleEn: "Modular Moving Wall"
+ date: 2023-07-25
+ categories: [object]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/musosok-night-school/index.md b/src/content/portfolio/musosok-night-school/index.md
+index 0e6c0ed..fb3dce2 100644
+--- a/src/content/portfolio/musosok-night-school/index.md
++++ b/src/content/portfolio/musosok-night-school/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "무소속연구소 야학"
++titleEn: "Musosoklab Night School"
+ date: 2012-02-01
+ categories: [study]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/pre-cycling-items/index.md b/src/content/portfolio/pre-cycling-items/index.md
+index 4c1f881..4c68b83 100644
+--- a/src/content/portfolio/pre-cycling-items/index.md
++++ b/src/content/portfolio/pre-cycling-items/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Pre-Cycling Items"
++titleEn: "Pre-Cycling Items"
+ date: 2022-05-17
+ categories: [object]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/project-space-00yeonhui/index.md b/src/content/portfolio/project-space-00yeonhui/index.md
+index c35a58c..645e6ae 100644
+--- a/src/content/portfolio/project-space-00yeonhui/index.md
++++ b/src/content/portfolio/project-space-00yeonhui/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "○○연희 프로젝트"
++titleEn: "Project Space 00Yeonhui"
+ date: 2013-03-03
+ categories: [public-art, exhibition, local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/scaffold-safety-net/index.md b/src/content/portfolio/scaffold-safety-net/index.md
+index c3d2d16..6e134ea 100644
+--- a/src/content/portfolio/scaffold-safety-net/index.md
++++ b/src/content/portfolio/scaffold-safety-net/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "Scaffold & Safety Net"
++titleEn: "Scaffold & Safety Net"
+ date: 2022-05-17
+ categories: [object]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/seodaemun-culture-art-planning-school-2020/index.md b/src/content/portfolio/seodaemun-culture-art-planning-school-2020/index.md
+index 163c53f..804bca8 100644
+--- a/src/content/portfolio/seodaemun-culture-art-planning-school-2020/index.md
++++ b/src/content/portfolio/seodaemun-culture-art-planning-school-2020/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2020 서대문구 실무형 문화예술기획학교 문화기획과정"
++titleEn: "2020 Seodaemun Culture & Art Planning School"
+ date: 2020-10-08
+ categories: [art-education]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/seodaemun-culture-art-planning-school-2021/index.md b/src/content/portfolio/seodaemun-culture-art-planning-school-2021/index.md
+index 353fc86..b6088b8 100644
+--- a/src/content/portfolio/seodaemun-culture-art-planning-school-2021/index.md
++++ b/src/content/portfolio/seodaemun-culture-art-planning-school-2021/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "2021 밀레니얼 공작소"
++titleEn: "2021 Millennial Workshop"
+ date: 2021-10-30
+ categories: [art-education]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/seongsu-shopping-center/index.md b/src/content/portfolio/seongsu-shopping-center/index.md
+index 7185615..abb4bfd 100644
+--- a/src/content/portfolio/seongsu-shopping-center/index.md
++++ b/src/content/portfolio/seongsu-shopping-center/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "성수쇼핑센터"
++titleEn: "Seongsu Shopping Center"
+ date: 2018-08-01
+ categories: [space-design]
+ cover: ./cover.jpeg
+diff --git a/src/content/portfolio/seoul-is-museum-noksapyeongartproject-micro-life-becoming-mushroom/index.md b/src/content/portfolio/seoul-is-museum-noksapyeongartproject-micro-life-becoming-mushroom/index.md
+index 3af18b0..709ce87 100644
+--- a/src/content/portfolio/seoul-is-museum-noksapyeongartproject-micro-life-becoming-mushroom/index.md
++++ b/src/content/portfolio/seoul-is-museum-noksapyeongartproject-micro-life-becoming-mushroom/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "서울은 미술관 녹사평역프로젝트 ‘미시적 삶:버섯되기’"
++titleEn: "Seoul Is Museum: Micro Life – Becoming Mushroom"
+ date: 2019-03-04
+ categories: [exhibition]
+ cover: ./01.jpg
+diff --git a/src/content/portfolio/sfac-social-art-project-2018/index.md b/src/content/portfolio/sfac-social-art-project-2018/index.md
+index 87fc509..8653e8b 100644
+--- a/src/content/portfolio/sfac-social-art-project-2018/index.md
++++ b/src/content/portfolio/sfac-social-art-project-2018/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "서울을 바꾸는 예술-소셜인사이트"
++titleEn: "Art Changing Seoul: Social Insight"
+ date: 2018-05-16
+ categories: [art-education]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/take-urban-in-72hour-project/index.md b/src/content/portfolio/take-urban-in-72hour-project/index.md
+index b9033cd..6c0cc36 100644
+--- a/src/content/portfolio/take-urban-in-72hour-project/index.md
++++ b/src/content/portfolio/take-urban-in-72hour-project/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "72시간 도시생생프로젝트 가티느티"
++titleEn: "72-Hour Urban Project: Gati, Neuti"
+ date: 2016-07-14
+ categories: [space-design, public-art, local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-3rd-ulju-mountain-film-festival-new-journey/index.md b/src/content/portfolio/the-3rd-ulju-mountain-film-festival-new-journey/index.md
+index e0a99ae..f09b761 100644
+--- a/src/content/portfolio/the-3rd-ulju-mountain-film-festival-new-journey/index.md
++++ b/src/content/portfolio/the-3rd-ulju-mountain-film-festival-new-journey/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "제3회 울주세계산악영화제 “New Journey”"
++titleEn: "3rd Ulju Mountain Film Festival “New Journey”"
+ date: 2018-09-07
+ categories: [space-design]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-4th-ulju-mountain-film-festival-the-road-together/index.md b/src/content/portfolio/the-4th-ulju-mountain-film-festival-the-road-together/index.md
+index 1a5c605..9504f8d 100644
+--- a/src/content/portfolio/the-4th-ulju-mountain-film-festival-the-road-together/index.md
++++ b/src/content/portfolio/the-4th-ulju-mountain-film-festival-the-road-together/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "제4회 울주세계산악영화제 “The Road Together”"
++titleEn: "4th Ulju Mountain Film Festival “The Road Together”"
+ date: 2019-09-06
+ categories: [space-design, public-art, local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-5th-ulju-mountain-film-festival-drive-in-umff/index.md b/src/content/portfolio/the-5th-ulju-mountain-film-festival-drive-in-umff/index.md
+index fcb0114..708148a 100644
+--- a/src/content/portfolio/the-5th-ulju-mountain-film-festival-drive-in-umff/index.md
++++ b/src/content/portfolio/the-5th-ulju-mountain-film-festival-drive-in-umff/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "제5회 울주세계산악영화제 “DRIVE-IN UMFF”"
++titleEn: "5th Ulju Mountain Film Festival “DRIVE-IN UMFF”"
+ date: 2020-10-23
+ categories: [space-design]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-6th-ulju-mountain-film-festival-my-green-mountain/index.md b/src/content/portfolio/the-6th-ulju-mountain-film-festival-my-green-mountain/index.md
+index efa213e..5af323e 100644
+--- a/src/content/portfolio/the-6th-ulju-mountain-film-festival-my-green-mountain/index.md
++++ b/src/content/portfolio/the-6th-ulju-mountain-film-festival-my-green-mountain/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "제6회 울주세계산악영화제 “늘 푸른 산”"
++titleEn: "6th Ulju Mountain Film Festival “My Green Mountain”"
+ date: 2021-04-29
+ categories: [space-design]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-7th-ulju-mountain-film-festival-always-with-you/index.md b/src/content/portfolio/the-7th-ulju-mountain-film-festival-always-with-you/index.md
+index 349f12e..5ddf9f9 100644
+--- a/src/content/portfolio/the-7th-ulju-mountain-film-festival-always-with-you/index.md
++++ b/src/content/portfolio/the-7th-ulju-mountain-film-festival-always-with-you/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "제7회 울주세계산악영화제 “언제나 함께”"
++titleEn: "7th Ulju Mountain Film Festival “Always With You”"
+ date: 2022-04-20
+ categories: [space-design]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-art-spaces-guide-to-the-wave-of-gentrification-jeju-artbarn/index.md b/src/content/portfolio/the-art-spaces-guide-to-the-wave-of-gentrification-jeju-artbarn/index.md
+index 6829aa3..5d336e0 100644
+--- a/src/content/portfolio/the-art-spaces-guide-to-the-wave-of-gentrification-jeju-artbarn/index.md
++++ b/src/content/portfolio/the-art-spaces-guide-to-the-wave-of-gentrification-jeju-artbarn/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "젠트리피케이션에 대처하는 예술공간을 위한 안내서 : 움직이는 예술공간, 제주 아트창고의 사례"
++titleEn: "The Art Space’s Guide to the Wave of Gentrification: Jeju Artbarn"
+ date: 2017-01-30
+ categories: [study, local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-culture-station-seoul-284-craft-festival-warmth/index.md b/src/content/portfolio/the-culture-station-seoul-284-craft-festival-warmth/index.md
+index 7bbcb1f..834cb40 100644
+--- a/src/content/portfolio/the-culture-station-seoul-284-craft-festival-warmth/index.md
++++ b/src/content/portfolio/the-culture-station-seoul-284-craft-festival-warmth/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "문화역284 공예 페스티벌 온기"
++titleEn: "Culture Station Seoul 284 Craft Festival: Warmth"
+ date: 2014-02-11
+ categories: [public-art, art-education, exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-design-in-the-age-of-creative-seoul/index.md b/src/content/portfolio/the-design-in-the-age-of-creative-seoul/index.md
+index d41e0e0..47f20a6 100644
+--- a/src/content/portfolio/the-design-in-the-age-of-creative-seoul/index.md
++++ b/src/content/portfolio/the-design-in-the-age-of-creative-seoul/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "디자인올림픽에는 금메달이 없다"
++titleEn: "The Design in the Age of Creative Seoul"
+ date: 2010-06-02
+ categories: [public-art, exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/the-doe-s-guide-to-the-voluntary-missing/index.md b/src/content/portfolio/the-doe-s-guide-to-the-voluntary-missing/index.md
+index cf9e10c..b3cc89f 100644
+--- a/src/content/portfolio/the-doe-s-guide-to-the-voluntary-missing/index.md
++++ b/src/content/portfolio/the-doe-s-guide-to-the-voluntary-missing/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "자발적 실종 안내서"
++titleEn: "The Doe’s Guide to the Voluntary Missing"
+ date: 2018-12-01
+ categories: [study]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/the-glow-\353\256\244\354\247\201-\355\216\230\354\212\244\355\213\260\353\262\214/index.md" "b/src/content/portfolio/the-glow-\353\256\244\354\247\201-\355\216\230\354\212\244\355\213\260\353\262\214/index.md"
+index 9b3b6ee..1898627 100644
+--- "a/src/content/portfolio/the-glow-\353\256\244\354\247\201-\355\216\230\354\212\244\355\213\260\353\262\214/index.md"
++++ "b/src/content/portfolio/the-glow-\353\256\244\354\247\201-\355\216\230\354\212\244\355\213\260\353\262\214/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "The Glow 뮤직 페스티벌"
++titleEn: "The Glow Music Festival"
+ date: 2026-02-06
+ categories: [space-design]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/unattended-death-cleanup/index.md b/src/content/portfolio/unattended-death-cleanup/index.md
+index 465e8b9..0642d51 100644
+--- a/src/content/portfolio/unattended-death-cleanup/index.md
++++ b/src/content/portfolio/unattended-death-cleanup/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "특수청소 展"
++titleEn: "Unattended Death Cleanup"
+ date: 2018-07-01
+ categories: [exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/where-have-you-been/index.md b/src/content/portfolio/where-have-you-been/index.md
+index 4f84c03..d5e13d7 100644
+--- a/src/content/portfolio/where-have-you-been/index.md
++++ b/src/content/portfolio/where-have-you-been/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "어디갔다 이제왔어?!"
++titleEn: "Where Have You Been?!"
+ date: 2015-05-23
+ categories: [exhibition]
+ cover: ./cover.gif
+diff --git a/src/content/portfolio/yeonhui-artfair-becoming-a-collector-2/index.md b/src/content/portfolio/yeonhui-artfair-becoming-a-collector-2/index.md
+index 73ca2c2..f936863 100644
+--- a/src/content/portfolio/yeonhui-artfair-becoming-a-collector-2/index.md
++++ b/src/content/portfolio/yeonhui-artfair-becoming-a-collector-2/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "연희동 아트페어 2018"
++titleEn: "Yeonhui Art Fair 2018"
+ date: 2018-10-20
+ categories: [space-design, exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/yeonhui-artfair-becoming-a-collector/index.md b/src/content/portfolio/yeonhui-artfair-becoming-a-collector/index.md
+index 47b10c0..19fe914 100644
+--- a/src/content/portfolio/yeonhui-artfair-becoming-a-collector/index.md
++++ b/src/content/portfolio/yeonhui-artfair-becoming-a-collector/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "연희동 아트페어 2017"
++titleEn: "Yeonhui Art Fair 2017"
+ date: 2017-10-14
+ categories: [space-design, exhibition]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/yeonhuidongne-workshop/index.md b/src/content/portfolio/yeonhuidongne-workshop/index.md
+index 06c58bd..f681571 100644
+--- a/src/content/portfolio/yeonhuidongne-workshop/index.md
++++ b/src/content/portfolio/yeonhuidongne-workshop/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "연희동네공작소"
++titleEn: "Yeonhuidongne Workshop"
+ date: 2016-05-01
+ categories: [local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/yeonhuismall-fleamarket/index.md b/src/content/portfolio/yeonhuismall-fleamarket/index.md
+index 00acbac..82ddde7 100644
+--- a/src/content/portfolio/yeonhuismall-fleamarket/index.md
++++ b/src/content/portfolio/yeonhuismall-fleamarket/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "연희스몰동네마켓"
++titleEn: "Yeonhui Small Flea Market"
+ date: 2016-06-01
+ categories: [local]
+ cover: ./cover.jpg
+diff --git a/src/content/portfolio/yusuam-bus-station/index.md b/src/content/portfolio/yusuam-bus-station/index.md
+index 485f105..221e6e1 100644
+--- a/src/content/portfolio/yusuam-bus-station/index.md
++++ b/src/content/portfolio/yusuam-bus-station/index.md
+@@ -1,5 +1,6 @@
+ ---
+ title: "유수암버스차부"
++titleEn: "Yusuam Bus Station"
+ date: 2014-05-01
+ categories: [public-art, art-education, exhibition, local]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/\352\265\255\353\246\275\352\265\255\354\225\205\354\233\220-\354\230\250\353\235\274\354\235\270-\352\265\255\354\225\205\354\202\254\354\240\204-\354\207\274\354\274\200\354\235\264\354\212\244/index.md" "b/src/content/portfolio/\352\265\255\353\246\275\352\265\255\354\225\205\354\233\220-\354\230\250\353\235\274\354\235\270-\352\265\255\354\225\205\354\202\254\354\240\204-\354\207\274\354\274\200\354\235\264\354\212\244/index.md"
+index 69bdf30..436947d 100644
+--- "a/src/content/portfolio/\352\265\255\353\246\275\352\265\255\354\225\205\354\233\220-\354\230\250\353\235\274\354\235\270-\352\265\255\354\225\205\354\202\254\354\240\204-\354\207\274\354\274\200\354\235\264\354\212\244/index.md"
++++ "b/src/content/portfolio/\352\265\255\353\246\275\352\265\255\354\225\205\354\233\220-\354\230\250\353\235\274\354\235\270-\352\265\255\354\225\205\354\202\254\354\240\204-\354\207\274\354\274\200\354\235\264\354\212\244/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "국립국악원 온라인 국악사전 쇼케이스"
++titleEn: "National Gugak Center Online Gugak Dictionary Showcase"
+ date: 2023-07-25
+ categories: [space-design, exhibition]
+ cover: ./cover.png
+diff --git "a/src/content/portfolio/\352\270\260\355\224\204\355\212\270\355\225\230\354\232\260\354\212\244-plan-bee/index.md" "b/src/content/portfolio/\352\270\260\355\224\204\355\212\270\355\225\230\354\232\260\354\212\244-plan-bee/index.md"
+index d0abf59..59a0d8f 100644
+--- "a/src/content/portfolio/\352\270\260\355\224\204\355\212\270\355\225\230\354\232\260\354\212\244-plan-bee/index.md"
++++ "b/src/content/portfolio/\352\270\260\355\224\204\355\212\270\355\225\230\354\232\260\354\212\244-plan-bee/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "기프트하우스 PLAN BEE"
++titleEn: "Gift House PLAN BEE"
+ date: 2025-12-30
+ categories: [space-design, public-art, art-education, exhibition]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/\354\206\215\354\264\210-\353\257\270\354\210\240\354\236\221\352\260\200-\354\233\214\355\201\254\354\210\215/index.md" "b/src/content/portfolio/\354\206\215\354\264\210-\353\257\270\354\210\240\354\236\221\352\260\200-\354\233\214\355\201\254\354\210\215/index.md"
+index c427636..dba8d64 100644
+--- "a/src/content/portfolio/\354\206\215\354\264\210-\353\257\270\354\210\240\354\236\221\352\260\200-\354\233\214\355\201\254\354\210\215/index.md"
++++ "b/src/content/portfolio/\354\206\215\354\264\210-\353\257\270\354\210\240\354\236\221\352\260\200-\354\233\214\355\201\254\354\210\215/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "속초 미술작가 워크숍"
++titleEn: "Sokcho Artist Workshop"
+ date: 2023-07-25
+ categories: [art-education, local]
+ cover: ./cover.png
+diff --git "a/src/content/portfolio/\354\235\274\354\213\234\354\240\225\354\243\274\344\270\200\346\231\202\345\256\232\344\275\217-_-blake-lim\354\235\230-\354\202\254\355\232\214\354\240\201-\352\263\240\355\226\245-\355\203\220\355\227\230\352\270\260/index.md" "b/src/content/portfolio/\354\235\274\354\213\234\354\240\225\354\243\274\344\270\200\346\231\202\345\256\232\344\275\217-_-blake-lim\354\235\230-\354\202\254\355\232\214\354\240\201-\352\263\240\355\226\245-\355\203\220\355\227\230\352\270\260/index.md"
+index a09e778..74ea798 100644
+--- "a/src/content/portfolio/\354\235\274\354\213\234\354\240\225\354\243\274\344\270\200\346\231\202\345\256\232\344\275\217-_-blake-lim\354\235\230-\354\202\254\355\232\214\354\240\201-\352\263\240\355\226\245-\355\203\220\355\227\230\352\270\260/index.md"
++++ "b/src/content/portfolio/\354\235\274\354\213\234\354\240\225\354\243\274\344\270\200\346\231\202\345\256\232\344\275\217-_-blake-lim\354\235\230-\354\202\254\355\232\214\354\240\201-\352\263\240\355\226\245-\355\203\220\355\227\230\352\270\260/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "일시정주[一時定住] _ Blake Lim의 사회적 고향 탐험기"
++titleEn: "Temporary Dwelling: Blake Lim’s Search for a Social Hometown"
+ date: 2024-03-10
+ categories: [exhibition, local]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/\354\240\23410\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234/index.md" "b/src/content/portfolio/\354\240\23410\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234/index.md"
+index 088f0d7..af53203 100644
+--- "a/src/content/portfolio/\354\240\23410\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234/index.md"
++++ "b/src/content/portfolio/\354\240\23410\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "제10회 울산울주세계산악영화제"
++titleEn: "10th Ulsan Ulju Mountain Film Festival"
+ date: 2025-12-30
+ categories: [space-design, public-art, local]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/\354\240\2348\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234-\354\230\244\353\245\264\354\236\220-\354\230\201\355\231\224\354\235\230-\354\202\260/index.md" "b/src/content/portfolio/\354\240\2348\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234-\354\230\244\353\245\264\354\236\220-\354\230\201\355\231\224\354\235\230-\354\202\260/index.md"
+index e74939f..a0d0922 100644
+--- "a/src/content/portfolio/\354\240\2348\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234-\354\230\244\353\245\264\354\236\220-\354\230\201\355\231\224\354\235\230-\354\202\260/index.md"
++++ "b/src/content/portfolio/\354\240\2348\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234-\354\230\244\353\245\264\354\236\220-\354\230\201\355\231\224\354\235\230-\354\202\260/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "제8회 울산울주세계산악영화제 “오르자 영화의 산”"
++titleEn: "8th Ulsan Ulju Mountain Film Festival “Let’s Climb the Mountain of Film”"
+ date: 2024-03-10
+ categories: [space-design]
+ cover: ./cover.jpg
+diff --git "a/src/content/portfolio/\354\240\2349\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234/index.md" "b/src/content/portfolio/\354\240\2349\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234/index.md"
+index 48dc37a..d07be0b 100644
+--- "a/src/content/portfolio/\354\240\2349\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234/index.md"
++++ "b/src/content/portfolio/\354\240\2349\355\232\214-\354\232\270\354\202\260\354\232\270\354\243\274\354\204\270\352\263\204\354\202\260\354\225\205\354\230\201\355\231\224\354\240\234/index.md"
+@@ -1,5 +1,6 @@
+ ---
+ title: "제9회 울산울주세계산악영화제"
++titleEn: "9th Ulsan Ulju Mountain Film Festival"
+ date: 2024-12-27
+ categories: [space-design, public-art]
+ cover: ./cover.jpg
+diff --git a/src/data/site.ts b/src/data/site.ts
+index c38a0e5..fab594f 100644
+--- a/src/data/site.ts
++++ b/src/data/site.ts
+@@ -16,23 +16,24 @@ export const site = {
+ };
+ 
+ export const nav = [
+-  { label: "About us", href: "/" },
+-  { label: "Now", href: "/now/" },
+   { label: "Portfolio", href: "/portfolio/" },
++  { label: "About us", href: "/about/" },
++  { label: "Now", href: "/now/" },
+   { label: "Contact", href: "/contact/" },
+   { label: "bac.", href: "https://www.bac.sale/", external: true },
+ ];
+ 
+ // 포트폴리오 분류. 순서대로 필터 버튼에 나옵니다.
++// short: 필터 버튼 한글 이름, en: 필터 버튼 영문 이름, label: 상세 페이지 Category에 쓰는 전체 이름
+ export const categories = [
+-  { slug: "space-design", label: "공간 디자인 Space Design" },
+-  { slug: "public-art", label: "공공미술 Public Art" },
+-  { slug: "study", label: "연구 Study" },
+-  { slug: "art-education", label: "예술교육 Art Education" },
+-  { slug: "object", label: "오브젝트 Object" },
+-  { slug: "exhibition", label: "전시 Exhibition" },
+-  { slug: "local", label: "지역문화 Local" },
+-  { slug: "books-goods", label: "출판 & 굿즈 Books & Goods" },
++  { slug: "space-design", short: "공간 디자인", en: "Space Design", label: "공간 디자인 Space Design" },
++  { slug: "public-art", short: "공공미술", en: "Public Art", label: "공공미술 Public Art" },
++  { slug: "study", short: "연구", en: "Study", label: "연구 Study" },
++  { slug: "art-education", short: "예술교육", en: "Art Education", label: "예술교육 Art Education" },
++  { slug: "object", short: "오브젝트", en: "Object", label: "오브젝트 Object" },
++  { slug: "exhibition", short: "전시", en: "Exhibition", label: "전시 Exhibition" },
++  { slug: "local", short: "지역문화", en: "Local", label: "지역문화 Local" },
++  { slug: "books-goods", short: "출판 & 굿즈", en: "Books & Goods", label: "출판 & 굿즈 Books & Goods" },
+ ] as const;
+ 
+ export const categorySlugs = categories.map((c) => c.slug) as [string, ...string[]];
+diff --git a/src/layouts/Base.astro b/src/layouts/Base.astro
+index 968d04b..059b2b3 100644
+--- a/src/layouts/Base.astro
++++ b/src/layouts/Base.astro
+@@ -12,8 +12,9 @@ interface Props {
+ const { title, description = site.description, image } = Astro.props;
+ const fullTitle = title ? `${title} – ${site.name}` : site.name;
+ const path = Astro.url.pathname;
++// 첫 화면(/)도 포트폴리오 목록이므로 Portfolio 메뉴에 밑줄을 표시합니다.
+ const isCurrent = (href: string) =>
+-  href === "/" ? path === "/" : path.startsWith(href);
++  path.startsWith(href) || (href === "/portfolio/" && path === "/");
+ ---
+ <!doctype html>
+ <html lang="ko">
+@@ -31,7 +32,10 @@ const isCurrent = (href: string) =>
+     {image && <meta property="og:image" content={new URL(image, Astro.site)} />}
+     <link rel="preconnect" href="https://fonts.googleapis.com" />
+     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500&display=swap" rel="stylesheet" />
++    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet" />
++    <!-- 한글 글꼴 Pretendard (무료, OFL): 페이지에 쓰인 글자만 내려받습니다. -->
++    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
++    <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet" />
+   </head>
+   <body>
+     <header class="site-header">
+diff --git a/src/pages/about.astro b/src/pages/about.astro
+new file mode 100644
+index 0000000..c39f85b
+--- /dev/null
++++ b/src/pages/about.astro
+@@ -0,0 +1,16 @@
++---
++import Base from "../layouts/Base.astro";
++import { about, history } from "../data/about";
++---
++<Base title="About us">
++  <h1 class="page-title">About us</h1>
++  <div class="lead">
++    <p>{about.ko}</p>
++    <p class="muted">{about.en}</p>
++  </div>
++
++  <h2 class="section-title">History</h2>
++  <ul class="history">
++    {history.map((h) => <li><span>{h.year}</span><span>{h.text}</span></li>)}
++  </ul>
++</Base>
+diff --git a/src/pages/index.astro b/src/pages/index.astro
+index e07a208..57406f5 100644
+--- a/src/pages/index.astro
++++ b/src/pages/index.astro
+@@ -1,16 +1,11 @@
+ ---
++// 첫 화면: 들어오자마자 작업 사진이 보이도록 포트폴리오 목록을 보여줍니다.
++// 소개 글과 연혁은 /about/ 에 있습니다.
+ import Base from "../layouts/Base.astro";
+-import { about, history } from "../data/about";
++import PortfolioGrid from "../components/PortfolioGrid.astro";
++import { site } from "../data/site";
+ ---
+ <Base>
+-  <h1 class="page-title">About us</h1>
+-  <div class="lead">
+-    <p>{about.ko}</p>
+-    <p class="muted">{about.en}</p>
+-  </div>
+-
+-  <h2 class="section-title">History</h2>
+-  <ul class="history">
+-    {history.map((h) => <li><span>{h.year}</span><span>{h.text}</span></li>)}
+-  </ul>
++  <h1 class="visually-hidden">{site.name} {site.nameEn}</h1>
++  <PortfolioGrid bilingual />
+ </Base>
+diff --git a/src/pages/portfolio/[slug].astro b/src/pages/portfolio/[slug].astro
+index d3ef6c0..863401d 100644
+--- a/src/pages/portfolio/[slug].astro
++++ b/src/pages/portfolio/[slug].astro
+@@ -29,17 +29,26 @@ const og = item.data.cover ? (await getImage({ src: item.data.cover, width: 1200
+ <Base title={title} image={og}>
+   <article class="project">
+     <header class="project-head">
+-      <h1>{title}</h1>
+-      <p class="meta">{item.data.date.getFullYear()}{labels.length > 0 && ` · ${labels.join(", ")}`}</p>
++      <h1>{title}<span class="year">{item.data.date.getFullYear()}</span></h1>
+     </header>
+ 
+-    {hero && (
+-      <a class="project-hero photo-link" href={full[0].src} data-index="0">
+-        <Image src={hero} alt={`${title} 사진 1`} width={1600} widths={[640, 1024, 1600]} sizes="(max-width: 1248px) 100vw, 1200px" loading="eager" fetchpriority="high" />
+-      </a>
+-    )}
+-
+-    <div class="project-body"><Content /></div>
++    <!-- 넓은 화면: 첫 사진(왼쪽)과 설명(오른쪽)을 나란히. 좁은 화면: 위아래로. -->
++    <div class:list={["project-intro", { "has-hero": hero }]}>
++      {hero && (
++        <a class="project-hero photo-link" href={full[0].src} data-index="0">
++          <Image src={hero} alt={`${title} 사진 1`} width={1600} widths={[640, 1024, 1600]} sizes="(max-width: 960px) 100vw, 720px" loading="eager" fetchpriority="high" />
++        </a>
++      )}
++      <div class="project-body">
++        <Content />
++        {labels.length > 0 && (
++          <div class="project-cats">
++            <strong>Category</strong>
++            <ul>{labels.map((l) => <li>{l}</li>)}</ul>
++          </div>
++        )}
++      </div>
++    </div>
+ 
+     {rest.length > 0 && (
+       <div class="project-grid">
+diff --git a/src/pages/portfolio/index.astro b/src/pages/portfolio/index.astro
+index d2a9938..6ac13e1 100644
+--- a/src/pages/portfolio/index.astro
++++ b/src/pages/portfolio/index.astro
+@@ -1,51 +1,7 @@
+ ---
+-import { getCollection } from "astro:content";
+-import { Image } from "astro:assets";
+ import Base from "../../layouts/Base.astro";
+-import { categories } from "../../data/site";
+-
+-const items = (await getCollection("portfolio", (p) => !p.data.draft)).sort(
+-  (a, b) => b.data.date.getTime() - a.data.date.getTime(),
+-);
+-// 프로젝트가 하나라도 있는 분류만 필터에 보여줍니다.
+-const used = categories.filter((c) => items.some((i) => i.data.categories.includes(c.slug)));
++import PortfolioGrid from "../../components/PortfolioGrid.astro";
+ ---
+ <Base title="Portfolio">
+-  <div class="filters" role="group" aria-label="분류">
+-    <button class="active" data-filter="all">All</button>
+-    {used.map((c) => <button data-filter={c.slug}>{c.label}</button>)}
+-  </div>
+-
+-  <div class="grid">
+-    {items.map((item, i) => (
+-      <a class="card" href={`/portfolio/${item.id}/`} data-cats={item.data.categories.join(" ")}>
+-        <div class="thumb">
+-          {item.data.cover && (
+-            <Image src={item.data.cover} alt={item.data.title} width={600} loading={i < 6 ? "eager" : "lazy"} />
+-          )}
+-        </div>
+-        <h2>{item.data.title}</h2>
+-        <p>{item.data.date.getFullYear()}</p>
+-      </a>
+-    ))}
+-  </div>
+-
+-  <script>
+-    const buttons = document.querySelectorAll<HTMLButtonElement>(".filters button");
+-    const cards = document.querySelectorAll<HTMLElement>(".card");
+-    function apply(filter: string) {
+-      buttons.forEach((b) => b.classList.toggle("active", b.dataset.filter === filter));
+-      cards.forEach((c) => {
+-        c.hidden = filter !== "all" && !(c.dataset.cats || "").split(" ").includes(filter);
+-      });
+-    }
+-    buttons.forEach((b) =>
+-      b.addEventListener("click", () => {
+-        const f = b.dataset.filter || "all";
+-        history.replaceState(null, "", f === "all" ? location.pathname : `#${f}`);
+-        apply(f);
+-      }),
+-    );
+-    if (location.hash) apply(decodeURIComponent(location.hash.slice(1)));
+-  </script>
++  <PortfolioGrid />
+ </Base>
+diff --git a/src/styles/global.css b/src/styles/global.css
+index a4b1a32..aa65b45 100644
+--- a/src/styles/global.css
++++ b/src/styles/global.css
+@@ -1,10 +1,13 @@
+ :root {
+-  --text: #111;
++  --text: #000;
+   --muted: #6b6b6b;
+   --line: #e6e6e6;
+   --bg: #fff;
+-  --max: 1200px;
+-  --font: "Space Grotesk", "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", system-ui, sans-serif;
++  /* 화면 폭을 꽉 채우고 양옆 여백만 둡니다. */
++  --max: none;
++  --pad: 22px;
++  /* 영문은 Space Grotesk, 한글은 Pretendard */
++  --font: "Space Grotesk", "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+ }
+ 
+ * { box-sizing: border-box; }
+@@ -14,8 +17,9 @@ body {
+   font-family: var(--font);
+   color: var(--text);
+   background: var(--bg);
+-  line-height: 1.7;
+-  font-size: 15px;
++  line-height: 1.5;
++  font-size: 17px;
++  letter-spacing: 0.02em;
+   word-break: keep-all;
+ }
+ img { max-width: 100%; height: auto; display: block; }
+@@ -26,20 +30,20 @@ a:hover { opacity: 0.6; }
+ ::selection { background: #111; color: #fff; }
+ html { scroll-behavior: smooth; }
+ 
+-.container { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
++.container { max-width: var(--max); margin: 0 auto; padding: 0 var(--pad); }
+ 
+-/* 헤더 */
+-.site-header { padding: 36px 0; }
++/* 헤더: 얇게, 로고는 왼쪽 위 작게, 메뉴는 큼직한 보통 굵기 */
++.site-header { padding: 14px 0 0; }
+ .site-header .container { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+-.site-header .logo img { width: 150px; }
+-.site-nav ul { list-style: none; display: flex; gap: 28px; margin: 0; padding: 0; font-weight: 500; }
+-.site-nav a[aria-current="page"] { border-bottom: 1px solid currentColor; }
++.site-header .logo img { width: 132px; }
++.site-nav ul { list-style: none; display: flex; gap: 22px; margin: 0; padding: 0; font-size: 21px; font-weight: 400; }
++.site-nav a[aria-current="page"] { border-bottom: 2px solid currentColor; }
+ .menu-toggle { display: none; background: none; border: 0; font: inherit; font-size: 22px; cursor: pointer; padding: 4px; }
+ 
+ @media (max-width: 720px) {
+   .site-header .logo img { width: 120px; }
+   .menu-toggle { display: block; }
+-  .site-nav { display: none; position: absolute; top: 96px; left: 0; right: 0; background: var(--bg); border-bottom: 1px solid var(--line); z-index: 10; }
++  .site-nav { display: none; position: absolute; top: 60px; left: 0; right: 0; background: var(--bg); border-bottom: 1px solid var(--line); z-index: 10; }
+   .site-nav.open { display: block; }
+   .site-nav ul { flex-direction: column; gap: 0; padding: 8px 24px 20px; }
+   .site-nav li a { display: block; padding: 10px 0; }
+@@ -47,12 +51,14 @@ html { scroll-behavior: smooth; }
+ 
+ main { min-height: 60vh; padding-bottom: 80px; }
+ 
+-h1, h2 { font-weight: 500; letter-spacing: -0.01em; line-height: 1.3; }
+-.page-title { font-size: 34px; margin: 40px 0 24px; }
+-.section-title { font-size: 28px; margin: 72px 0 20px; }
+-.lead { max-width: 860px; }
++h1, h2 { font-weight: 700; letter-spacing: 0; line-height: 1.3; }
++.page-title { font-size: clamp(28px, 3vw, 38px); margin: 40px 0 24px; }
++.section-title { font-size: clamp(22px, 2.4vw, 30px); margin: 72px 0 20px; }
++.lead { max-width: 900px; font-size: clamp(17px, 1.6vw, 21px); }
+ .lead p { margin: 0 0 16px; }
+ .muted { color: var(--muted); }
++/* 화면에는 안 보이고 검색엔진·화면낭독기만 읽는 글 */
++.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+ 
+ /* 연혁 */
+ .history { list-style: none; padding: 0; margin: 0; }
+@@ -60,39 +66,70 @@ h1, h2 { font-weight: 500; letter-spacing: -0.01em; line-height: 1.3; }
+ @media (max-width: 560px) { .history li { grid-template-columns: 1fr; gap: 0; } }
+ 
+ /* 포트폴리오 필터 */
+-.filters { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 18px; margin: 8px 0 28px; font-size: 14px; }
+-.filters button { background: none; border: 0; padding: 2px 0; font: inherit; color: var(--muted); cursor: pointer; }
+-.filters button.active { color: var(--text); border-bottom: 1px solid currentColor; }
++/* 한글 / English 전환: 고른 언어만 보입니다 (첫 화면) */
++.bi [lang="en"] { display: none; }
++.bi.en [lang="ko"] { display: none; }
++.bi.en [lang="en"] { display: inline; }
++.bi .lang-switch [lang] { display: inline-block; }
++.filters-row { display: flex; align-items: flex-start; gap: 16px; margin: 28px 0 32px; }
++.lang-switch { display: flex; flex: none; margin-left: auto; font-size: 13px; }
++.lang-switch button { background: none; border: 0; padding: 3px 0 3px 10px; font: inherit; color: var(--muted); cursor: pointer; line-height: 1.4; }
++.lang-switch button + button { border-left: 1px solid var(--line); margin-left: 10px; }
++.lang-switch button[aria-pressed="true"] { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
++/* 휴대폰: 언어 버튼을 필터 위 한 줄로 따로 두어 필터가 화면 폭을 다 쓰게 합니다. */
++@media (max-width: 720px) {
++  .filters-row { flex-direction: column; gap: 10px; margin-top: 16px; }
++  .lang-switch { order: -1; font-size: 14px; }
++}
++
++/* 포트폴리오 필터: 테두리 있는 작은 태그, 고른 것은 검은 바탕 */
++.filters-row .filters { margin: 0; }
++.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 28px 0 32px; font-size: 13px; }
++.filters button { background: none; border: 1px solid var(--text); padding: 3px 8px; font: inherit; color: var(--text); cursor: pointer; line-height: 1.4; }
++.filters button:hover { background: #f0f0f0; }
++.filters button.active { background: var(--text); color: var(--bg); }
+ @media (max-width: 560px) {
+-  .filters { justify-content: flex-start; gap: 4px 16px; font-size: 15px; }
+-  .filters button { padding: 8px 0; }
++  .filters { gap: 6px; font-size: 14px; }
++  .filters button { padding: 6px 10px; }
+ }
+ 
+-/* 포트폴리오 그리드 */
+-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px 28px; }
+-@media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+-@media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
++/* 포트폴리오 목록: 사진은 원래 비율(--ar = 가로÷세로) 그대로, 줄마다 양쪽 끝을 맞춥니다.
++   각 사진이 자기 비율만큼 늘어나서, 한 줄 안에서는 높이가 같고 줄 폭을 꽉 채웁니다. */
++.grid { --h: clamp(130px, 15.5vw, 260px); display: flex; flex-wrap: wrap; align-items: flex-start; gap: 44px 32px; }
++.card { flex: var(--ar) 1 calc(var(--ar) * var(--h)); min-width: 0; }
++/* 마지막 줄은 늘리지 않고 왼쪽부터 기본 크기로 둡니다. */
++.grid::after { content: ""; flex: 1000 1 0; }
++@media (max-width: 560px) { .card { flex-basis: 100%; } }
+ .card[hidden] { display: none; }
+-.card .thumb { aspect-ratio: 4 / 3; overflow: hidden; background: #f2f2f2; }
+-.card .thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease; }
+-.card:hover .thumb img { transform: scale(1.03); }
+-.card:hover { opacity: 1; }
+-.card h2 { font-size: 15px; font-weight: 500; margin: 12px 0 2px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+-.card p { font-size: 13px; margin: 0; color: var(--muted); }
++.card .thumb { aspect-ratio: var(--ar); overflow: hidden; background: #f2f2f2; }
++.card .thumb img { width: 100%; height: 100%; object-fit: cover; }
++.card:hover { opacity: 0.6; }
++/* 사진 아래 작은 제목 한 줄 */
++.card h2 { font-size: 13px; font-weight: 400; margin: 7px 0 0; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+ 
+ /* 포트폴리오 상세 */
+-.project-head { margin: 32px 0 28px; }
+-.project-head h1 { font-size: clamp(26px, 3.6vw, 40px); margin: 0 0 6px; max-width: 900px; }
+-.project-head .meta { font-size: 13px; color: var(--muted); margin: 0; }
+-.project-hero { display: block; background: #f4f4f4; }
+-.project-hero img { width: 100%; max-height: 82vh; object-fit: contain; }
+-.project-body { max-width: 760px; margin: 48px 0 56px; line-height: 1.85; overflow-wrap: anywhere; }
++/* 제목(굵게, 크게) 옆에 연도(굵게, 작게) */
++.project-head { margin: 36px 0 32px; }
++.project-head h1 { font-size: clamp(26px, 3vw, 38px); margin: 0; max-width: 1100px; }
++.project-head h1 .year { font-size: 0.55em; margin-left: 0.6em; white-space: nowrap; }
++.project-hero { display: block; }
++.project-hero img { width: 100%; max-height: 82vh; object-fit: contain; object-position: left top; }
++.project-body { max-width: 760px; margin: 40px 0 56px; font-size: clamp(16px, 1.3vw, 18px); line-height: 1.4; overflow-wrap: anywhere; }
+ .project-body p { margin: 0 0 14px; }
+-/* Role / Location / Credit 같은 소제목 */
+-.project-body p > strong:only-child { display: block; margin-top: 28px; font-size: 12px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
++@media (min-width: 961px) {
++  .project-intro.has-hero { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 8fr); gap: 32px; align-items: start; margin-bottom: 72px; }
++  .project-intro.has-hero .project-hero { position: sticky; top: 24px; }
++  .project-intro.has-hero .project-body { margin: 0; }
++}
++/* Role / Location / Credit 같은 소제목: 굵게 */
++.project-body p > strong:only-child { display: block; margin-top: 24px; font-size: 0.875em; font-weight: 700; }
++/* 상세 페이지 아래 분류 */
++.project-cats { margin: 56px 0 0; font-size: 15px; }
++.project-cats strong { display: block; font-size: 15px; }
++.project-cats ul { list-style: none; padding: 0; margin: 4px 0 0; }
+ .project-body p:first-child > strong:only-child { margin-top: 0; }
+ .project-body a { border-bottom: 1px solid currentColor; }
+-.project-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
++.project-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+ @media (max-width: 900px) { .project-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; } }
+ .project-grid .photo-link { display: block; aspect-ratio: 4 / 3; overflow: hidden; background: #f2f2f2; }
+ .project-grid img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease; }
